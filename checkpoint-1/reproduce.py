@@ -168,8 +168,11 @@ def audit(source_dir):
     }
     reopened = {"переоткрыта", "открыта повторно", "повторно", "возобновлена"}
     cancelled = {"отменена", "ошибочно создана", "дубль", "отмена"}
+    strict_closed = {"закрыто", "закрыта", "решено", "решена"}
     metrics = Counter()
     durations = []
+    strict_durations = []
+    line2_sensitivity = defaultdict(Counter)
     month = Counter()
     cats = Counter()
     newest = Counter()
@@ -186,14 +189,28 @@ def audit(source_dir):
         month[first[0].strftime("%Y-%m")] += 1
         states = [str(e[2][13]).strip().lower() for e in valid]
         lines = {str(e[2][15]) for e in valid}
+        has_line2 = any(x.startswith("2Л") for x in lines)
+        phone_labeled = any(e[2][3] == "Телефон" for e in valid)
+        cohorts = ["all", "month_" + first[0].strftime("%Y-%m")]
+        if states[-1] not in cancelled:
+            cohorts.append("excluding_latest_cancelled")
+        if states[-1] in closed:
+            cohorts.append("latest_terminal")
+        if phone_labeled:
+            cohorts.append("phone_labeled")
+        for cohort in cohorts:
+            line2_sensitivity[cohort]["histories"] += 1
+            line2_sensitivity[cohort]["any_line2"] += has_line2
         metrics["tickets_with_valid_time"] += 1
         metrics["any_reopen"] += bool(set(states) & reopened)
-        metrics["any_line2"] += any(x.startswith("2Л") for x in lines)
+        metrics["any_line2"] += has_line2
+        metrics["any_missing_line"] += "None" in lines
+        metrics["all_missing_line"] += lines == {"None"}
         metrics["latest_resolved"] += states[-1] in closed
         metrics["latest_cancelled"] += states[-1] in cancelled
         metrics["single_event"] += len(valid) == 1
         metrics["any_missing_serial"] += all(not e[2][8] for e in valid)
-        confirmed_phone += any(e[2][3] == "Телефон" for e in valid)
+        confirmed_phone += phone_labeled
         cat = next(
             (str(e[2][11]).strip().lower() for e in reversed(valid) if e[2][11]),
             "нет категории",
@@ -205,6 +222,8 @@ def audit(source_dir):
         if states[-1] in closed:
             dur = (last[0] - first[0]).total_seconds() / 86400
             durations.append(dur)
+            if states[-1] in strict_closed:
+                strict_durations.append(dur)
             metrics["closed_only_line1_no_reopen"] += (
                 lines <= {"1Л", "None"}
                 and "1Л" in lines
@@ -231,6 +250,22 @@ def audit(source_dir):
         "tickets_no_valid_in_period_time": invalid_ticket,
         "metrics": dict(metrics),
         "confirmed_phone_tickets": confirmed_phone,
+        "line2_sensitivity": {
+            cohort: {
+                **dict(counts),
+                "percent": round(100 * counts["any_line2"] / counts["histories"], 2),
+            }
+            for cohort, counts in sorted(line2_sensitivity.items())
+        },
+        "strict_terminal_duration": {
+            "latest_status_values": sorted(strict_closed),
+            "histories": len(strict_durations),
+            "mean_calendar_days": (
+                round(statistics.mean(strict_durations), 4)
+                if strict_durations
+                else None
+            ),
+        },
         "tickets_by_first_observed_month": dict(month),
         "latest_status": dict(newest),
         "category_latest_nonblank": dict(cats),
