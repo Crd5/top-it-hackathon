@@ -8,6 +8,8 @@ Use `gpt-6.1-sol` (GPT-6.1 Sol) for all sessions and all subagents unless the us
 
 This folder contains the Navicon hackathon case «Терминал молчит». The task is to design a BPMSoft service operation for the fictional fintech company «ПлатиЛегко» and support the design with reproducible analysis. The workspace has no application source, package manifest, build, or test suite.
 
+Use [README.md](README.md) to find the checkpoint artifacts and [TEAM.md](TEAM.md) for ownership, branch boundaries, and review milestones. Reproduce the evidence with `checkpoint-1/reproduce.py` and a local copy of the source workbooks.
+
 Read `Кейс2_Терминал_молчит.docx` first. Sections 6–8 define the work, business constraints, and confirmed BPMSoft capabilities. Sections 10–11 define submissions and scoring. Use Russian source labels when referring to fields, statuses, and tariffs. Match local files by the literal filename or unique numeric prefix where available. Two filenames contain a decomposed `й`.
 
 ## Source inventory
