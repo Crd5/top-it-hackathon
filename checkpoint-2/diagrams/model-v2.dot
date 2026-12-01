@@ -1,0 +1,93 @@
+digraph ModelV2 {
+  graph [rankdir=LR, bgcolor="#ffffff", pad="0.25", nodesep="0.28", ranksep="0.60", newrank=true,
+         fontname="DejaVu Sans", labelloc=t, labeljust=l,
+         label="Модель данных BPMSoft v2   /   Обращение, SLA и связанные работы\n1 — обязательно, 0..1 — необязательно, * — много. Кардинальность указана у каждого конца связи.", fontsize=17];
+  node [shape=box, style="rounded,filled", color="#a6b8c5", fillcolor="#f5f9fc", fontcolor="#162b3b",
+        fontname="DejaVu Sans", fontsize=12, margin="0.11,0.07"];
+  edge [dir=none, color="#627c8d", penwidth=1.15, fontcolor="#2d4d5e", fontname="DejaVu Sans", fontsize=10, labeldistance=1.20, labelangle=32];
+
+  subgraph cluster_master {
+    graph [label="Справочники и покрытие", style="rounded,filled", color="#cbdce8", fillcolor="#edf5fa", fontsize=15];
+    Client [label="Клиент\nclient.id"];
+    Point [label="Торговая точка\npoint.id · client_id"];
+    Contact [label="Контакт\ncontact.id · client_id"];
+    Contract [label="Договор\ncontract.id · client_id"];
+    Tariff [label="Тариф\ntariff.id"];
+    Coverage [label="Покрытие на входе\ncoverage.id · contract_id · point_id · tariff_id"];
+    Terminal [label="Терминал / КЕ\nterminal.id · serial_no"];
+    Deployment [label="Размещение КЕ\ndeployment.id · terminal_id · point_id"];
+    Service [label="Сервис S01–S10\nservice.id · owner_group_id"];
+    Queue [label="Тарифная очередь\nqueue.id · group_id · tariff_id"];
+    {rank=same; Point; Contact; Contract; Tariff; Terminal}
+    {rank=same; Coverage; Deployment; Service; Queue}
+    Client -> Point [taillabel="1", headlabel="*"];
+    Client -> Contact [taillabel="1", headlabel="*"];
+    Client -> Contract [taillabel="1", headlabel="*"];
+    Point -> Coverage [taillabel="1", headlabel="*"];
+    Contract -> Coverage [taillabel="1", headlabel="*"];
+    Tariff -> Coverage [taillabel="1", headlabel="*"];
+    Terminal -> Deployment [taillabel="1", headlabel="*"];
+    Point -> Deployment [taillabel="1", headlabel="*"];
+  }
+
+  Request [label="ОБРАЩЕНИЕ\nrequest.id · first_contact_at · registered_at\nclient_id · point_id · contact_id · service_id\ncoverage_at_entry_id · queue_id · owner_id", fillcolor="#183c58", color="#183c58", fontcolor="#ffffff", fontsize=14, margin="0.15,0.10"];
+
+  subgraph cluster_operations {
+    graph [label="События, проблема и связанные работы", style="rounded,filled", color="#d7dfcd", fillcolor="#f2f6ec", fontsize=15];
+    node [fillcolor="#fbfcf8", color="#a7b49c"];
+    Assignment [label="История назначений\nassignment.id · request_id"];
+    Event [label="Событие и источник\nevent.id · request_id · occurred_at"];
+    Result [label="Доказанный результат\nresolution.id · request_id · event_id"];
+    IncidentLink [label="История привязки проблемы\nincident_request_link.id · request_id · incident_id"];
+    Incident [label="Общая проблема\nincident.id"];
+    RequestTerminal [label="КЕ обращения\nrequest_terminal.request_id · terminal_id"];
+    Visit [label="Выезд\nvisit.id · request_id · repair_id?"];
+    Repair [label="Ремонт S07\nrepair_task.id · request_id · terminal_id"];
+    ArticleUse [label="Применение инструкции\narticle_use.id · request_id · article_id · version"];
+    Article [label="Версия статьи\narticle_version.article_id · version"];
+    {rank=same; Assignment; Event; Result; IncidentLink; RequestTerminal; Visit; Repair; ArticleUse}
+    {rank=same; Incident; Article}
+    IncidentLink -> Incident [taillabel="*", headlabel="1"];
+    ArticleUse -> Article [taillabel="*", headlabel="1"];
+    Result -> Event [taillabel="0..1", headlabel="1"];
+    Visit -> Repair [taillabel="*", headlabel="0..1"];
+  }
+
+  subgraph cluster_sla {
+    graph [label="Реакция, решение и аудит SLA", style="rounded,filled", color="#dcd7e7", fillcolor="#f5f2fa", fontsize=15];
+    node [fillcolor="#fcfafe", color="#b7a9c5"];
+    Series [label="Обязательство\nsla_series.id · request_id · вид · сфера"];
+    Clock [label="Версия обязательства\nsla_clock.id · series_id · version_no\nbasis_event_id · fulfillment_event_id?"];
+    Policy [label="Версия политики\nsla_policy_version.id · календарь"];
+    Pause [label="Пауза и корректировки\nsla_pause / deadline_adjustment · series_id"];
+    Breach [label="Нарушение\nbreach.id · series_id UNIQUE · clock_id"];
+    BenefitLink [label="Основание компенсации\nbenefit_link.breach_id · benefit_id"];
+    Benefit [label="Проверка компенсации\nbenefit.id · contract_id"];
+    {rank=same; Series; Clock}
+    {rank=same; Pause; Breach; Policy; BenefitLink; Benefit}
+    Series -> Clock [taillabel="1", headlabel="1..*"];
+    Clock -> Policy [taillabel="*", headlabel="1"];
+    Series -> Pause [taillabel="1", headlabel="*"];
+    Series -> Breach [taillabel="1", headlabel="0..1"];
+    Breach -> BenefitLink [taillabel="1", headlabel="0..1"];
+    BenefitLink -> Benefit [taillabel="*", headlabel="1"];
+  }
+
+  Client -> Request [taillabel="0..1", headlabel="*"];
+  Point -> Request [taillabel="0..1", headlabel="*"];
+  Contact -> Request [taillabel="0..1", headlabel="*"];
+  Coverage -> Request [taillabel="0..1", headlabel="*"];
+  Service -> Request [taillabel="0..1", headlabel="*"];
+  Queue -> Request [taillabel="1", headlabel="*"];
+  Request -> Assignment [taillabel="1", headlabel="*"];
+  Request -> Event [taillabel="0..1", headlabel="*", labeldistance=1.5, labelangle=55];
+  Request -> Result [taillabel="1", headlabel="*"];
+  Request -> IncidentLink [taillabel="1", headlabel="*"];
+  Request -> RequestTerminal [taillabel="1", headlabel="*"];
+  Request -> Visit [taillabel="1", headlabel="*"];
+  Request -> Repair [taillabel="1", headlabel="*"];
+  Request -> ArticleUse [taillabel="0..1", headlabel="*"];
+  Request -> Series [taillabel="1", headlabel="*", minlen=1, labeldistance=1.3, labelangle=-28];
+  Terminal -> RequestTerminal [taillabel="1", headlabel="*", style=dashed, constraint=false];
+  {rank=same; Assignment; Clock}
+}
