@@ -168,8 +168,10 @@ def audit(source_dir):
     }
     reopened = {"переоткрыта", "открыта повторно", "повторно", "возобновлена"}
     cancelled = {"отменена", "ошибочно создана", "дубль", "отмена"}
-    strict_closed = {"закрыто", "закрыта", "решено", "решена"}
+    closed_statuses = {"закрыто", "закрыта"}
+    strict_closed = closed_statuses | {"решено", "решена"}
     metrics = Counter()
+    closed_categories = Counter()
     durations = []
     strict_durations = []
     line2_sensitivity = defaultdict(Counter)
@@ -218,6 +220,8 @@ def audit(source_dir):
         cats[cat] += 1
         metrics["other"] += cat in {"прочее", "другое"}
         metrics["category_missing"] += cat == "нет категории"
+        if states[-1] in closed_statuses:
+            closed_categories[cat] += 1
         newest[states[-1]] += 1
         if states[-1] in closed:
             dur = (last[0] - first[0]).total_seconds() / 86400
@@ -230,6 +234,8 @@ def audit(source_dir):
                 and (not set(states) & reopened)
             )
         hours[first[0].strftime("%Y-%m-%d %H")] += 1
+    closed_count = sum(closed_categories.values())
+    closed_other = closed_categories["прочее"] + closed_categories["другое"]
     out["phone"] = {
         "event_rows_before_exact_dedup": sum(sources.values()),
         "exact_duplicate_rows": dup,
@@ -269,6 +275,12 @@ def audit(source_dir):
         "tickets_by_first_observed_month": dict(month),
         "latest_status": dict(newest),
         "category_latest_nonblank": dict(cats),
+        "other_among_closed": {
+            "histories": closed_count,
+            "other": closed_other,
+            "missing_category": closed_categories["нет категории"],
+            "percent": round(100 * closed_other / closed_count, 2) if closed_count else None,
+        },
         "mean_days_first_to_last_terminal_status": round(statistics.mean(durations), 4),
         "median_days_first_to_last_terminal_status": round(
             statistics.median(durations), 4
