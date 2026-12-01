@@ -47,18 +47,25 @@ def night_s01(v1, db):
         PRIMARY KEY (request_id, episode_id, stage, recipient_id)
     )''')
     attempts = [
-        ('no-answer', registered, None, first + timedelta(minutes=4)),
-        ('no-answer', registered, None, reserve_due),
-        ('no-answer', registered, None, reserve_due),
-        ('accepted', registered, first + timedelta(minutes=4), reserve_due),
-        ('late-classification', reserve_due + timedelta(minutes=1), None, reserve_due + timedelta(minutes=1)),
+        ('no-answer', first, registered, None, first + timedelta(minutes=4)),
+        ('no-answer', first, registered, None, reserve_due),
+        ('no-answer', first, registered, None, reserve_due),
+        ('accepted', first, registered, reserve_due, reserve_due),
+        ('late-classification', first, reserve_due + timedelta(minutes=1), None, reserve_due + timedelta(minutes=1)),
     ]
-    for episode, classified, accepted, now in attempts:
-        if now >= max(reserve_due, classified) and (accepted is None or accepted > now):
+    worsened = first + timedelta(hours=1)
+    attempts.extend([
+        ('worsened', worsened, worsened, None, worsened + timedelta(minutes=4)),
+        ('worsened', worsened, worsened, None, worsened + timedelta(minutes=5)),
+    ])
+    for episode, basis, classified, applied, now in attempts:
+        due_at = basis + timedelta(minutes=5)
+        if now >= max(due_at, classified) and (applied is None or applied > now):
             db.execute('''INSERT INTO reserve_dispatch VALUES ('REQ-01', ?, 'backup', 'EMP-L3', ?)
-                          ON CONFLICT DO NOTHING''', (episode, reserve_due.isoformat()))
+                          ON CONFLICT DO NOTHING''', (episode, due_at.isoformat()))
     assert db.execute('SELECT episode_id, due_at FROM reserve_dispatch ORDER BY episode_id').fetchall() == [
-        ('late-classification', reserve_due.isoformat()), ('no-answer', reserve_due.isoformat())]
+        ('late-classification', reserve_due.isoformat()), ('no-answer', reserve_due.isoformat()),
+        ('worsened', (worsened + timedelta(minutes=5)).isoformat())]
     print('OK 1. S01: 23:50 → 00:05 / 03:50, результат в 03:45, S07 открыт, один вызов на ветке 23:55')
 
 
@@ -222,14 +229,32 @@ def ambiguous_terminal(v1, db):
 
 def unique_effects(db):
     db.executescript('''
+        CREATE TABLE notification_trigger (event_id TEXT NOT NULL PRIMARY KEY,
+            kind TEXT NOT NULL, request_id TEXT NOT NULL);
         CREATE TABLE notification_outbox (incident_id TEXT NOT NULL, request_id TEXT NOT NULL,
             phase TEXT NOT NULL, recipient_id TEXT NOT NULL,
             PRIMARY KEY (incident_id, request_id, phase, recipient_id));
         CREATE TABLE breach (series_id TEXT NOT NULL PRIMARY KEY, clock_id TEXT NOT NULL, detected_at TEXT NOT NULL);
     ''')
-    for _ in range(2):
-        db.execute("INSERT INTO notification_outbox VALUES ('INC-01', 'REQ-01', 'restored', 'CON-01') ON CONFLICT DO NOTHING")
-    assert one(db, 'SELECT count(*) FROM notification_outbox') == (1,)
+    events = [
+        ('E-CONFIRM', 'INCIDENT_CONFIRMED', 'REQ-01', 'start', 'CON-01'),
+        ('E-LINK-01', 'INCIDENT_LINKED', 'REQ-01', 'start', 'CON-01'),
+        ('E-LINK-01', 'INCIDENT_LINKED', 'REQ-01', 'start', 'CON-01'),
+        ('E-RESTORE', 'INCIDENT_RESTORED', 'REQ-01', 'restored', 'CON-01'),
+        ('E-LINK-04', 'INCIDENT_LINKED', 'REQ-04', 'restored', 'CON-04'),
+        ('E-LINK-04', 'INCIDENT_LINKED', 'REQ-04', 'restored', 'CON-04'),
+    ]
+    for event_id, kind, request_id, phase, recipient_id in events:
+        with db:
+            db.execute('INSERT INTO notification_trigger VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+                       (event_id, kind, request_id))
+            db.execute("INSERT INTO notification_outbox VALUES ('INC-01', ?, ?, ?) ON CONFLICT DO NOTHING",
+                       (request_id, phase, recipient_id))
+    assert one(db, "SELECT count(*) FROM notification_trigger WHERE kind IN ('INCIDENT_CONFIRMED', 'INCIDENT_LINKED') "
+                   "AND request_id='REQ-01'") == (2,)
+    assert db.execute('''SELECT request_id, phase FROM notification_outbox
+                         ORDER BY request_id, phase''').fetchall() == [
+        ('REQ-01', 'restored'), ('REQ-01', 'start'), ('REQ-04', 'restored')]
 
     deadline = datetime.fromisoformat('2026-09-05T03:50:00+03:00')
     for clock_id, result in [('v1', deadline), ('v1', deadline + timedelta(minutes=10)),
@@ -240,7 +265,7 @@ def unique_effects(db):
         else:
             assert one(db, 'SELECT count(*) FROM breach') == (0,)
     assert db.execute('SELECT series_id, clock_id FROM breach').fetchall() == [('clock-series', 'v1')]
-    print('OK 6. Повтор: одно уведомление, одно нарушение по серии, ровно в дедлайн — в срок')
+    print('OK 6. Повтор: одна запись на фазу и адресата, события сохранены, одно нарушение по серии')
 
 
 def main():
